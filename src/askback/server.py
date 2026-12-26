@@ -52,7 +52,7 @@ def build(cfg: Config, store: Store, wa: WhatsApp) -> MCPServer:
 
     @mcp.tool()
     async def ask_human(question: str, options: list[str] | None = None, agent_name: str = "Agent",
-                        wait_seconds: int = 45, expires_minutes: int = 120) -> dict:
+                        wait_seconds: int = 45, expires_minutes: int = 120) -> dict[str, str | None]:
         """Ask the human a question on WhatsApp and wait for the answer.
 
         options: up to 10 choices. Up to 3 of at most 20 characters become tap buttons.
@@ -73,12 +73,12 @@ def build(cfg: Config, store: Store, wa: WhatsApp) -> MCPServer:
         return await wait(qid, wait_seconds)
 
     @mcp.tool()
-    async def wait_for_answer(question_id: str, wait_seconds: int = 45) -> dict:
+    async def wait_for_answer(question_id: str, wait_seconds: int = 45) -> dict[str, str | None]:
         """Keep waiting for a question that ask_human already sent."""
         return await wait(question_id, wait_seconds)
 
     @mcp.tool()
-    async def notify_human(message: str, agent_name: str = "Agent") -> dict:
+    async def notify_human(message: str, agent_name: str = "Agent") -> dict[str, str | None]:
         """Send a one-way WhatsApp update, such as "build finished". Doesn't wait for a reply."""
         message = message.strip()
         if not 1 <= len(message) <= 3500:
