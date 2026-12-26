@@ -2,7 +2,7 @@
 
 Your AI agent gets stuck while you're away. It asks you on WhatsApp, you tap a button or type a reply, and it carries on.
 
-askback is an MCP server, so it works with any agent that can run a local (stdio) MCP server, such as Claude Code. It uses the official WhatsApp Cloud API. You run it yourself: your messages, tokens and answers stay between your computer and Meta.
+askback is an MCP server, so it works with any agent that can run a local (stdio) MCP server, such as Claude Code. It uses the official WhatsApp Cloud API. You can run it locally or on your own server.
 
 - **Several agents, one chat.** Every question has a name and a code, so a reply never reaches the wrong agent. If a reply could belong to two questions, askback asks you which.
 - **Silence is never a yes.** Unanswered questions expire, and the agent is told not to go ahead.
@@ -12,7 +12,9 @@ askback is an MCP server, so it works with any agent that can run a local (stdio
 
 ## Set up
 
-You need Python 3.10+, a Meta developer account and a free ngrok account.
+**Want to turn your computer off?** Complete step 1, then follow the [server setup](deploy/README.md) to run both Askback and your agent on a VPS with HTTPS.
+
+For local use, you need Python 3.10+, a Meta developer account and a free ngrok account. Keep your agent, webhook and ngrok running during local sessions.
 
 ### 1. Create the WhatsApp app
 
@@ -94,7 +96,6 @@ Then tell your agent, for example in `CLAUDE.md`: *"If you are blocked or need a
 
 - **24-hour window.** WhatsApp lets a business number message you freely only within 24 hours of your last message. After that, askback sends a template (`hello_world` by default). Reply with anything and the waiting questions arrive. On your own number, set `template_name` and `template_lang` in `~/.askback/config.json` to an approved template.
 - **Cost.** Meta includes 1,000 free service messages a month per number, then charges. Templates may cost extra. See [Meta's pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing).
-- **Your computer must stay on**, with the webhook and ngrok running.
 - **It doesn't answer permission prompts.** askback covers questions the agent chooses to ask, not the client's own "allow this command?" prompts.
 - **Meta's AI rules.** Meta restricts AI providers from offering general-purpose assistants on this API. askback is a personal alert tool that you run for yourself, but Meta decides what its rules cover, so read its terms.
 

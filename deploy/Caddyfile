@@ -1,0 +1,8 @@
+ask.example.com {
+    handle /webhook {
+        reverse_proxy 127.0.0.1:8787
+    }
+    handle {
+        respond 404
+    }
+}

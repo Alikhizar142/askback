@@ -1,0 +1,13 @@
+[Unit]
+Description=Askback WhatsApp webhook
+ConditionPathExists=%h/.askback/config.json
+
+[Service]
+ExecStart=%h/.local/share/askback/venv/bin/askback webhook
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
