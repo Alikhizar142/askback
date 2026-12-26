@@ -4,7 +4,7 @@ Use a persistent Debian 13 VPS with systemd, a regular SSH account with sudo, an
 
 ## Start the webhook
 
-Copy the project to the VPS. SSH in as the user who will run the agent and run these commands from the project root.
+Copy the project to the VPS. SSH in as the user who will run Askback and run these commands from the project root.
 
 ```sh
 sudo apt update
@@ -28,7 +28,17 @@ sudo systemctl reload caddy
 
 Set Meta's callback to `https://ask.yourdomain.com/webhook`, enter the verify token and subscribe to **messages**. Switching the callback sends new replies to this server. Finish pending local questions first because the server has its own database.
 
-## Test and run your agent
+## Connect a cloud agent
+
+For a hosted agent such as Dot, check that it accepts custom Streamable HTTP servers with a secret Authorization header. The agent can stay on its own cloud platform. Skip the tmux instructions below in that case.
+
+1. On the VPS, run `cat ~/.askback/mcp.token` in a private terminal. The installer generated this secret for MCP. Keep your Meta access token on the VPS.
+2. Add a remote MCP server named **askback** in the agent. Choose **Streamable HTTP** and enter `https://ask.yourdomain.com/mcp` using your actual domain. Set the Bearer token field to the secret, or set a secret header named `Authorization` with value `Bearer YOUR_SECRET`. Never put the token in the URL or prompt.
+3. Connect and check for three tools, `ask_human`, `wait_for_answer` and `notify_human`. Send "hi" to your WhatsApp test number. Ask the agent to call `ask_human` with question "Which environment?", options ["Staging", "Production"] and wait_seconds 5. Reply on WhatsApp. If the status is waiting, have the agent call `wait_for_answer` with the returned question_id until answered, failed or expired. Confirm the agent reports your choice without taking any action.
+
+This endpoint is for trusted server-side clients. It rejects browser Origin headers and has no OAuth flow. Anyone with the token can send messages and retrieve answers by ID. For rotation, replace the token with a fresh random value using `(umask 077; openssl rand -hex 32 > ~/.askback/mcp.token)`, restart with `systemctl --user restart askback` and update the client.
+
+## Optional agent on the same VPS
 
 Send "hi" to the WhatsApp number. On the VPS run the following commands.
 
@@ -47,6 +57,6 @@ claude mcp add --scope user askback -- "$HOME/.local/share/askback/venv/bin/askb
 claude
 ```
 
-For other clients, use the absolute path printed by `echo "$HOME/.local/share/askback/venv/bin/askback"` with argument `mcp`. The webhook and agent share the server's persistent `~/.askback` directory. Only the webhook is public.
+For other clients, use the absolute path printed by `echo "$HOME/.local/share/askback/venv/bin/askback"` with argument `mcp`. The webhook and agent share the server's persistent `~/.askback` directory. The HTTPS proxy exposes the signed webhook and token-protected MCP endpoint.
 
 Detach from tmux before shutting down your computer. The agent keeps working while the VPS is running. After a VPS reboot, the webhook starts automatically and you need to resume the agent. To inspect webhook logs, run `journalctl --user -u askback.service -n 50`.

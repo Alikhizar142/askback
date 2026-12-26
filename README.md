@@ -12,9 +12,11 @@ askback is an MCP server, so it works with any agent that can run a local (stdio
 
 ## Set up
 
-**Want to turn your computer off?** Complete step 1, then follow the [server setup](deploy/README.md) to run both Askback and your agent on a VPS with HTTPS.
+**Want to turn your computer off?** Complete step 1, then follow the [server setup](deploy/README.md) to host Askback on a VPS. Your agent can run in a separate cloud service.
 
 For local use, you need Python 3.10+, a Meta developer account and a free ngrok account. Keep your agent, webhook and ngrok running during local sessions.
+
+Cloud agents that support Streamable HTTP and Bearer authentication can [connect remotely](deploy/README.md#connect-a-cloud-agent) at `https://ask.yourdomain.com/mcp`. The local stdio command remains available.
 
 ### 1. Create the WhatsApp app
 

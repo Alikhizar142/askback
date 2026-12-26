@@ -56,6 +56,7 @@ def main():
     sub.add_parser("init", help="save your WhatsApp settings")
     web = sub.add_parser("webhook", help="receive replies (keep this running)")
     web.add_argument("--port", type=int, default=8787)
+    sub.add_parser("serve", help="serve the webhook and authenticated HTTP MCP endpoint")
     sub.add_parser("mcp", help="run the MCP server (your agent starts this)")
     sub.add_parser("doctor", help="check the setup")
     sub.add_parser("test", help="send yourself a test question")
@@ -71,6 +72,11 @@ def main():
         print(f"Listening on http://127.0.0.1:{a.port}/webhook")
         # access_log off: Meta's check puts the verify token in the URL
         uvicorn.run(create_app(cfg, store, wa), host="127.0.0.1", port=a.port, access_log=False, log_level="warning")
+    elif a.cmd == "serve":
+        import uvicorn
+        from .remote import create_remote
+        uvicorn.run(create_remote(cfg, store, wa), host="127.0.0.1", port=8787,
+                    access_log=False, log_level="warning")
     elif a.cmd == "mcp":
         from .server import build
         build(cfg, store, wa).run("stdio")

@@ -1,9 +1,9 @@
 [Unit]
-Description=Askback WhatsApp webhook
+Description=Askback WhatsApp webhook and MCP server
 ConditionPathExists=%h/.askback/config.json
 
 [Service]
-ExecStart=%h/.local/share/askback/venv/bin/askback webhook
+ExecStart=%h/.local/share/askback/venv/bin/askback serve
 Restart=always
 RestartSec=5
 UMask=0077
