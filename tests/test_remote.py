@@ -28,7 +28,6 @@ def test_token_required(tmp_path, monkeypatch):
 
 
 def test_remote_tools(tmp_path, monkeypatch):
-    pytest.importorskip("mcp")
     from test_askback import Env
 
     monkeypatch.setenv("ASKBACK_HOME", str(tmp_path))
@@ -38,6 +37,9 @@ def test_remote_tools(tmp_path, monkeypatch):
     app = create_remote(env.cfg, env.store, env.wa)
     headers = {**AUTH, "Accept": "application/json, text/event-stream"}
     with TestClient(app, base_url="http://127.0.0.1:8787") as client:
+        env.http = client  # Send signed replies through the same gateway as MCP.
+        assert client.post("/mcp").status_code == 401
+
         def rpc(method, params):
             response = client.post("/mcp", headers=headers, json={
                 "jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -47,13 +49,19 @@ def test_remote_tools(tmp_path, monkeypatch):
         init = rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                                   "clientInfo": {"name": "test", "version": "1"}})
         headers["MCP-Protocol-Version"] = init["protocolVersion"]
-        client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        initialized = client.post("/mcp", headers=headers, json={
+            "jsonrpc": "2.0", "method": "notifications/initialized"})
+        assert initialized.status_code == 202, initialized.text
         assert {t["name"] for t in rpc("tools/list", {})["tools"]} == {
             "ask_human", "wait_for_answer", "notify_human"}
         question = rpc("tools/call", {"name": "ask_human", "arguments": {
             "question": "Where?", "wait_seconds": 0}})["structuredContent"]
         assert question["status"] == "waiting"
-        env.say("staging")
+        assert env.say("staging") == 200
         reply = rpc("tools/call", {"name": "wait_for_answer", "arguments": {
             "question_id": question["question_id"], "wait_seconds": 0}})
         assert reply["structuredContent"]["answer"] == "staging"
+        notice = rpc("tools/call", {"name": "notify_human", "arguments": {
+            "message": "Deployment finished"}})
+        assert not notice.get("isError"), notice
+        assert any("Deployment finished" in body for body in env.wa.texts())
