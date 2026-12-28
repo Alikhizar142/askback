@@ -8,7 +8,6 @@ askback is an MCP server, so it works with any agent that can run a local (stdio
 - **Silence is never a yes.** Unanswered questions expire, and the agent is told not to go ahead.
 - **Only you can answer.** askback checks Meta's signature on every message and ignores all other numbers.
 
-> **Early version (0.1).** The automated tests use a simulated WhatsApp. Please report problems you find with a real account.
 
 ## Set up
 
