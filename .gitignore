@@ -8,3 +8,5 @@ config.json
 .env
 mcp.token
 .vercel
+.env*
+!.env.example

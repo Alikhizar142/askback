@@ -24,9 +24,6 @@ askback = "askback.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/askback"]
 
-[tool.vercel]
-entrypoint = "app:app"
-
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
