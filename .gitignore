@@ -7,3 +7,4 @@ config.json
 *.db*
 .env
 mcp.token
+.vercel

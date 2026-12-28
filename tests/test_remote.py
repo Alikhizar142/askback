@@ -11,6 +11,10 @@ AUTH = {"Authorization": "Bearer " + TOKEN}
 def test_access():
     client = TestClient(gateway(PlainTextResponse("callback"), PlainTextResponse("tools"), TOKEN.encode()))
     assert client.get("/webhook").text == "callback"
+    assert client.get("/").status_code == 200
+    assert "Askback is running" in client.get("/").text
+    assert client.get("/mcp").status_code == 200
+    assert "requires a Bearer token" in client.get("/mcp").text
     assert client.get("/other").status_code == 404
     assert client.post("/mcp").status_code == 401
     assert client.post("/mcp", headers={"Authorization": "Bearer bad"}).status_code == 401

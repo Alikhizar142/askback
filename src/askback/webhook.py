@@ -78,7 +78,7 @@ def save(q, text, selected, store):
     return f"Question {q['id']} has expired, so your answer wasn't passed on."
 
 
-def create_app(cfg: Config, store: Store, wa: WhatsApp) -> Starlette:
+def create_app(cfg: Config, store: Store, wa: WhatsApp, background: bool = True) -> Starlette:
     async def verify(request):
         p = request.query_params
         ok = p.get("hub.mode") == "subscribe" and hmac.compare_digest(
@@ -100,6 +100,9 @@ def create_app(cfg: Config, store: Store, wa: WhatsApp) -> Starlette:
         except (ValueError, KeyError, TypeError):
             return Response(status_code=400)
         todo = await run_in_threadpool(record, values)
+        if not background:  # serverless hosts may freeze the process once we respond
+            await run_in_threadpool(follow_up, todo)
+            return Response(status_code=200)
         return Response(status_code=200, background=BackgroundTask(follow_up, todo))
 
     def record(values):

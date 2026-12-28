@@ -1,0 +1,13 @@
+.env
+.env.*
+*.db*
+mcp.token
+config.json
+.git
+.github
+.venv
+.pytest_cache
+__pycache__
+tests
+deploy
+dist

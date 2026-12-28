@@ -1,26 +1,59 @@
 import argparse
-import getpass
+import json
 import logging
 import secrets
 import time
+from dataclasses import fields
+from pathlib import Path
 
 from . import __version__
-from .config import Config
-from .store import Store
+from .config import Config, home
+from .store import open_store
 from .whatsapp import SendError, WhatsApp
 
 
-def init():
-    print("Paste the values from your Meta app. Secrets stay hidden and are saved only on this computer.\n")
-    cfg = Config(
-        phone_number_id=input("Phone number ID: ").strip(),
-        owner="".join(c for c in input("Your WhatsApp number with country code (e.g. 923001234567): ") if c.isdigit()),
-        access_token=getpass.getpass("Access token (hidden): ").strip(),
-        app_secret=getpass.getpass("App secret (hidden): ").strip(),
-        verify_token=secrets.token_urlsafe(24))
-    if cfg.owner.startswith("0"):
-        raise SystemExit("Use the country code instead of the leading 0, for example 92300...")
-    print(f"\nSaved to {cfg.save()}\nVerify token for Meta's webhook form: {cfg.verify_token}")
+ENV_KEYS = {  # .env name -> Config field
+    "WHATSAPP_PHONE_NUMBER_ID": "phone_number_id",
+    "WHATSAPP_OWNER_NUMBER": "owner",
+    "WHATSAPP_ACCESS_TOKEN": "access_token",
+    "META_APP_SECRET": "app_secret",
+}
+
+
+def read_env(path: Path) -> dict[str, str]:
+    values = {}
+    for line in path.read_text("utf-8-sig").splitlines():
+        key, sep, value = line.strip().removeprefix("export ").partition("=")
+        if not sep or key.startswith("#"):
+            continue
+        value = value.strip()
+        if value[:1] in ("'", '"') and value.find(value[0], 1) > 0:
+            value = value[1:value.find(value[0], 1)]
+        else:
+            value = f" {value}".split(" #")[0].strip()
+        values[key.strip()] = value
+    return values
+
+
+def init(env_file: str = ".env"):
+    path = Path(env_file)
+    if not path.is_file():
+        raise SystemExit(f"askback: {path.absolute()} not found. Copy .env.example to .env and fill it in.")
+    env = read_env(path)
+    missing = [k for k in ENV_KEYS if not env.get(k)]
+    if missing:
+        raise SystemExit(f"askback: missing in {path.absolute()}: {', '.join(missing)}")
+    values = {field: env[key] for key, field in ENV_KEYS.items()}
+    values["owner"] = "".join(c for c in values["owner"] if c.isdigit())
+    if not values["owner"] or values["owner"].startswith("0"):
+        raise SystemExit("WHATSAPP_OWNER_NUMBER needs the country code instead of the leading 0, for example 92300...")
+    saved = home() / "config.json"
+    old = json.loads(saved.read_text("utf-8")) if saved.exists() else {}
+    # Keep the verify token on a rerun: Meta's webhook form already has it.
+    old["verify_token"] = old.get("verify_token") or secrets.token_urlsafe(24)
+    known = {f.name for f in fields(Config)}
+    cfg = Config(**{k: v for k, v in {**old, **values}.items() if k in known})
+    print(f"Read {path.absolute()}\nSaved to {cfg.save()}\nVerify token for Meta's webhook form: {cfg.verify_token}")
 
 
 def doctor(cfg, store, wa):
@@ -53,7 +86,8 @@ def main():
     p = argparse.ArgumentParser(prog="askback", description="Let AI agents ask you questions on WhatsApp.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("init", help="save your WhatsApp settings")
+    setup = sub.add_parser("init", help="save your WhatsApp settings from a .env file")
+    setup.add_argument("--env-file", default=".env", help="file to read (default: .env in the current folder)")
     web = sub.add_parser("webhook", help="receive replies (keep this running)")
     web.add_argument("--port", type=int, default=8787)
     sub.add_parser("serve", help="serve the webhook and authenticated HTTP MCP endpoint")
@@ -63,8 +97,8 @@ def main():
     a = p.parse_args()
     logging.basicConfig(level=logging.WARNING)
     if a.cmd == "init":
-        return init()
-    cfg, store = Config.load(), Store()
+        return init(a.env_file)
+    cfg, store = Config.load(), open_store()
     wa = WhatsApp(cfg, store)
     if a.cmd == "webhook":
         import uvicorn

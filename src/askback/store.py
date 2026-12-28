@@ -1,8 +1,11 @@
-"""SQLite store shared by the webhook process and every agent's MCP process.
+"""Store shared by the webhook process and every agent's MCP process.
+
+SQLite by default. Set DATABASE_URL to use PostgreSQL, for hosts without a lasting disk.
 
 Status: queued -> sending -> sent -> answered. Also: expired, failed.
 """
 import json
+import os
 import secrets
 import sqlite3
 import time
@@ -15,9 +18,9 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS questions (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, agent TEXT NOT NULL, body TEXT NOT NULL,
   options TEXT NOT NULL, status TEXT NOT NULL, wamid TEXT, answer TEXT,
-  selected TEXT, error TEXT, created REAL NOT NULL, expires REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value REAL NOT NULL);
+  selected TEXT, error TEXT, created DOUBLE PRECISION NOT NULL, expires DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value DOUBLE PRECISION NOT NULL);
 """
 ID_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"  # no look-alikes
 
@@ -44,15 +47,12 @@ class Store:
         now = time.time()
         while True:
             qid = "".join(secrets.choice(ID_CHARS) for _ in range(5))
-            try:
-                with self.db() as c:
-                    c.execute(
+            with self.db() as c:
+                if c.execute(
                         "INSERT INTO questions(id,kind,agent,body,options,status,created,expires)"
-                        " VALUES (?,?,?,?,?,'queued',?,?)",
-                        (qid, kind, agent, body, json.dumps(options), now, now + ttl))
-                return qid
-            except sqlite3.IntegrityError:
-                continue
+                        " VALUES (?,?,?,?,?,'queued',?,?) ON CONFLICT DO NOTHING",
+                        (qid, kind, agent, body, json.dumps(options), now, now + ttl)).rowcount == 1:
+                    return qid
 
     def _rows(self, sql, args=()):
         with self.db() as c:
@@ -109,13 +109,13 @@ class Store:
         """WhatsApp redelivers webhooks, so handle each message once."""
         with self.db() as c:
             c.execute("DELETE FROM seen WHERE at<?", (time.time() - 14 * 86400,))
-            return c.execute("INSERT OR IGNORE INTO seen VALUES (?,?)",
+            return c.execute("INSERT INTO seen VALUES (?,?) ON CONFLICT DO NOTHING",
                              (message_id, time.time())).rowcount == 1
 
     def get_meta(self, key) -> float:
         with self.db() as c:
             row = c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-        return row[0] if row else 0.0
+        return row["value"] if row else 0.0
 
     def set_meta(self, key, value):
         with self.db() as c:
@@ -126,6 +126,42 @@ class Store:
         """True for one process per interval, so several agents send one nudge."""
         now = time.time()
         with self.db() as c:
-            c.execute("INSERT OR IGNORE INTO meta VALUES ('nudge',0)")
+            c.execute("INSERT INTO meta VALUES ('nudge',0) ON CONFLICT DO NOTHING")
             return c.execute("UPDATE meta SET value=? WHERE key='nudge' AND value<?",
                              (now, now - every)).rowcount == 1
+
+
+class PostgresStore(Store):
+    """The same store on PostgreSQL."""
+
+    def __init__(self, url: str):
+        self.url = url
+        with self.db() as c:
+            # Two cold starts can create the tables at once, so take turns.
+            c.execute("SELECT pg_advisory_xact_lock(727225)")
+            for statement in SCHEMA.split(";"):
+                if statement.strip():
+                    c.execute(statement)
+
+    @contextmanager
+    def db(self):
+        import psycopg
+        from psycopg.rows import dict_row
+        # prepare_threshold=None: pooled connections (PgBouncer) can't keep prepared statements
+        with psycopg.connect(self.url, connect_timeout=15, prepare_threshold=None, row_factory=dict_row) as c:
+            yield _Placeholders(c)
+
+
+class _Placeholders:
+    """Lets PostgreSQL run the store's SQL, which uses SQLite's ? placeholders."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, args=()):
+        return self.connection.execute(sql.replace("?", "%s"), args)
+
+
+def open_store() -> Store:
+    url = os.environ.get("DATABASE_URL")
+    return PostgresStore(url) if url else Store()

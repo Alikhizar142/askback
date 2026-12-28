@@ -36,13 +36,13 @@ def result(q):
     return out
 
 
-def build(cfg: Config, store: Store, wa: WhatsApp) -> MCPServer:
+def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPServer:
     mcp = MCPServer("askback", instructions=INSTRUCTIONS, log_level="WARNING")
 
     async def wait(qid, seconds):
-        end = time.monotonic() + max(0, min(seconds, 600))
+        end = time.monotonic() + max(0, min(seconds, max_wait))
         while True:
-            q = store.get(qid)
+            q = await anyio.to_thread.run_sync(store.get, qid)
             if not q or q["kind"] != "question":
                 raise ValueError(f"unknown question_id: {qid}")
             left = end - time.monotonic()

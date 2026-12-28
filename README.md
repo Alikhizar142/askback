@@ -30,10 +30,16 @@ Cloud agents that support Streamable HTTP and Bearer authentication can [connect
 ```bash
 cd askback
 pip install .
+cp .env.example .env
+```
+
+Put the values from step 1 in `.env`, then run this in the same folder:
+
+```bash
 askback init
 ```
 
-`init` asks for the values above and prints a **verify token** for step 3.
+`init` reads `.env` without asking anything and prints a **verify token** for step 3. After changing `.env`, run it again and restart askback; the verify token stays the same. To use another file, pass `--env-file PATH`.
 
 ### 3. Connect the webhook
 

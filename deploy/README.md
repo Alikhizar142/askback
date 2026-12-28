@@ -13,7 +13,7 @@ sudo loginctl enable-linger "$(id -un)"
 sh deploy/install.sh
 ```
 
-Enter the Meta settings from [step 1](../README.md#1-create-the-whatsapp-app) when prompted. Save the printed verify token for Meta. The installer reuses existing settings on subsequent runs. The user service starts at boot, survives SSH logout and restarts after a crash.
+Before running the installer, copy `.env.example` to `.env` in the repository folder and fill in the Meta settings from [step 1](../README.md#1-create-the-whatsapp-app). Save the printed verify token for Meta. The installer reuses existing settings on subsequent runs. The user service starts at boot, survives SSH logout and restarts after a crash.
 
 ## Connect HTTPS
 

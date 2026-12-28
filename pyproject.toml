@@ -12,7 +12,8 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Khizar Ali" }]
 keywords = ["mcp", "whatsapp", "human-in-the-loop", "ai-agents"]
-dependencies = ["mcp>=2.3,<3", "httpx>=0.27", "starlette>=0.40", "uvicorn>=0.30", "anyio>=4"]
+dependencies = ["mcp>=2.3,<3", "httpx>=0.27", "starlette>=0.40", "uvicorn>=0.30", "anyio>=4",
+    "psycopg[binary]>=3.2"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -22,6 +23,9 @@ askback = "askback.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/askback"]
+
+[tool.vercel]
+entrypoint = "app:app"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
