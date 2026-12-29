@@ -19,7 +19,7 @@ def pg():
         pytest.skip("TEST_DATABASE_URL is not set")
     import psycopg
     with psycopg.connect(URL) as c:
-        c.execute("DROP TABLE IF EXISTS questions, seen, meta")
+        c.execute("DROP TABLE IF EXISTS questions, seen, meta, agents, inbox")
     return URL
 
 
@@ -68,4 +68,14 @@ def test_gateway(pg, tmp_path, monkeypatch):
         assert env.say("2") == 200
         assert call("wait_for_answer", question_id=q["question_id"], wait_seconds=0)["answer"] == "2"
         assert env.store.get(q["question_id"])["selected"] == "Production"
+        hook = {"event": "SessionStart", "session": "s1", "project": "Shop"}
+        assert client.post("/hook", json=hook).status_code == 401
+        auth = {"Authorization": f"Bearer {TOKEN}"}
+        assert client.post("/hook", json={"event": "x"}, headers=auth).status_code == 400
+        assert client.post("/hook", json=hook, headers=auth).json() == {"agent_name": "shop", "messages": []}
+        env.say("fix the login")
+        got = client.post("/hook", json={**hook, "event": "Stop"}, headers=auth).json()
+        assert [m["text"] for m in got["messages"]] == ["fix the login"]
+        env.say("@shop and the tests")
+        assert call("check_messages", agent_name="shop")["messages"][0]["text"] == "and the tests"
     assert not (tmp_path / "none").exists()  # nothing written to disk

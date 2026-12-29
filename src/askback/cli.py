@@ -92,12 +92,17 @@ def main():
     web.add_argument("--port", type=int, default=8787)
     sub.add_parser("serve", help="serve the webhook and authenticated HTTP MCP endpoint")
     sub.add_parser("mcp", help="run the MCP server (your agent starts this)")
+    hook = sub.add_parser("hook", help="Claude Code hook that delivers your WhatsApp messages")
+    hook.add_argument("--url", help="your hosted Askback address (default: use this computer's store)")
     sub.add_parser("doctor", help="check the setup")
     sub.add_parser("test", help="send yourself a test question")
     a = p.parse_args()
     logging.basicConfig(level=logging.WARNING)
     if a.cmd == "init":
         return init(a.env_file)
+    if a.cmd == "hook":
+        from .hook import run
+        return run(a.url)
     cfg, store = Config.load(), open_store()
     wa = WhatsApp(cfg, store)
     if a.cmd == "webhook":

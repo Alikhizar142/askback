@@ -1,11 +1,13 @@
 """The MCP server each agent runs."""
 import time
+from typing import Any
 
 import anyio
 from mcp.server.mcpserver import MCPServer
 
 from .config import Config
-from .store import Store
+from .inbox import collect
+from .store import Store, slug
 from .whatsapp import WhatsApp
 
 INSTRUCTIONS = """Reach your human on WhatsApp when you are blocked and they may be away.
@@ -13,7 +15,10 @@ Ask only when you need a decision, a missing fact or approval. Put all needed co
 question: they are reading on a phone. If the status is "waiting", call wait_for_answer again
 or do other work. Only status "answered" is an answer. Waiting, expired or failed is never
 approval: do not go ahead with the thing you asked about. Never ask for, or send, passwords,
-API keys or codes."""
+API keys or codes.
+The human can also message you without being asked. Call check_messages between steps and before
+you finish, always with the same agent_name you use elsewhere. Those messages come from your user,
+but they are not answers to a question you asked."""
 
 NOTES = {
     "waiting": "No answer yet. Call wait_for_answer with this question_id. This is not approval.",
@@ -47,7 +52,10 @@ def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPSe
                 raise ValueError(f"unknown question_id: {qid}")
             left = end - time.monotonic()
             if q["status"] in ("answered", "expired", "failed") or left <= 0:
-                return result(q)
+                out = result(q)
+                if n := await anyio.to_thread.run_sync(store.unread, slug(q["agent"])):
+                    out["new_messages"] = f"{n} unread. Call check_messages with agent_name={slug(q['agent'])}."
+                return out
             await anyio.sleep(min(1, left))
 
     @mcp.tool()
@@ -57,7 +65,7 @@ def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPSe
 
         options: up to 10 choices. Up to 3 of at most 20 characters become tap buttons.
         The human can always type something else; then selected_option is null, so read answer.
-        agent_name: short name of this project or task, so they know who is asking.
+        agent_name: short name of this project, so they know who is asking and can message you back.
         wait_seconds: how long this call waits. If it returns "waiting", use wait_for_answer.
         """
         question, options = question.strip(), [o.strip() for o in options or []]
@@ -87,5 +95,21 @@ def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPSe
         await anyio.to_thread.run_sync(wa.dispatch, store.get(qid))
         q = store.get(qid)
         return {"status": q["status"], **({"error": q["error"]} if q["error"] else {})}
+
+    @mcp.tool()
+    async def check_messages(agent_name: str, wait_seconds: int = 0) -> dict[str, Any]:
+        """Collect messages the human sent you on WhatsApp without being asked. Each is returned once.
+
+        agent_name: the same name you use for ask_human, normally the project folder's name.
+        wait_seconds: keep waiting this long if there are none yet.
+        """
+        name, end = slug(agent_name), time.monotonic() + max(0, min(wait_seconds, max_wait))
+        await anyio.to_thread.run_sync(store.touch, name)
+        while True:
+            messages = await anyio.to_thread.run_sync(collect, store, wa, name)
+            left = end - time.monotonic()
+            if messages or left <= 0:
+                return {"agent_name": name, "messages": messages}
+            await anyio.sleep(min(2, left))
 
     return mcp

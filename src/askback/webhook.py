@@ -12,7 +12,8 @@ from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
 from .config import Config
-from .store import Store
+from .inbox import list_agents, mentioned, pick, route, send_to
+from .store import Store, slug
 from .whatsapp import WINDOW_CLOSED, SendError, WhatsApp, clip, text_msg
 
 log = logging.getLogger("askback")
@@ -31,14 +32,16 @@ def match_option(text, options):
     return None
 
 
-def handle_message(m, store: Store) -> str | None:
-    """Record one message from the owner. Returns a note to send back, if any."""
+def handle_message(m, store: Store) -> str | dict | None:
+    """Record one message from the owner. Returns a note or a payload to send back, if any."""
     kind = m.get("type")
     context = (m.get("context") or {}).get("id")
     if kind in ("interactive", "button"):
         inter = m.get("interactive") or {}
         ref = (inter.get(inter.get("type", "")) or {}).get("id") or (m.get("button") or {}).get("payload", "")
         parts = str(ref).split(":")
+        if len(parts) == 3 and parts[0] == "to":
+            return pick(store, parts[1], parts[2])
         if len(parts) != 3 or parts[0] != "ab" or not parts[2].isdigit():
             return None
         q, i = store.get(parts[1]), int(parts[2])
@@ -46,22 +49,31 @@ def handle_message(m, store: Store) -> str | None:
             return "I can't find that question any more."
         return save(q, q["options"][i], q["options"][i], store)
     if kind != "text":
-        if kind == "reaction" or not store.open_questions():
+        if kind == "reaction":
             return None
-        return "I can only read text and button replies, so please type your answer."
+        return "I can only read text and button replies, so please type your message."
 
     text = (m.get("text") or {}).get("body", "").strip()
+    if text.lower() == "/agents":
+        return list_agents(store)
+    if text.startswith("@"):  # always a new message, never an answer
+        return mentioned(store, text, m["id"])
     pending = store.open_questions()
     if context:
         q = store.by_wamid(context)
-        if q and q["kind"] == "question":
+        if q and (q["kind"] == "notice" or q["status"] == "answered"):
+            what = "update" if q["kind"] == "notice" else f"question (already answered: {clip(q['answer'], 100)})"
+            return send_to(store, slug(q["agent"]), f'[Reply to your {what}: "{clip(q["body"], 200)}"]\n{text}', m["id"])
+        if q:
             return save(q, text, match_option(text, q["options"]), store)
     first, _, rest = text.partition(" ")
     for q in pending:  # "k7m2p yes" answers question k7m2p
         if first.lower() == q["id"] and rest.strip():
             return save(q, rest.strip(), match_option(rest, q["options"]), store)
-    if store.queued() or not pending:
-        return None  # this message only reopened the window
+    if store.queued():  # this message only reopened the window
+        return "The chat is open again, so waiting messages follow. To send an agent something new, start with @name."
+    if not pending:
+        return route(store, text, m["id"])
     if len(pending) == 1:
         return save(pending[0], text, match_option(text, pending[0]["options"]), store)
     lines = "\n".join(f"• {q['id']} ({q['agent']}): {clip(q['body'], 60)}" for q in pending[:10])
@@ -132,7 +144,7 @@ def create_app(cfg: Config, store: Store, wa: WhatsApp, background: bool = True)
                 if what == "message":
                     wa.mark_read(wamid)
                     if info:
-                        wa.send(text_msg(info))
+                        wa.send(text_msg(info) if isinstance(info, str) else info)
                 elif q := store.by_wamid(wamid):
                     if info.get("code") == WINDOW_CLOSED:
                         wa.window_lost(q)

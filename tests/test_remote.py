@@ -57,7 +57,7 @@ def test_remote_tools(tmp_path, monkeypatch):
             "jsonrpc": "2.0", "method": "notifications/initialized"})
         assert initialized.status_code == 202, initialized.text
         assert {t["name"] for t in rpc("tools/list", {})["tools"]} == {
-            "ask_human", "wait_for_answer", "notify_human"}
+            "ask_human", "wait_for_answer", "notify_human", "check_messages"}
         question = rpc("tools/call", {"name": "ask_human", "arguments": {
             "question": "Where?", "wait_seconds": 0}})["structuredContent"]
         assert question["status"] == "waiting"

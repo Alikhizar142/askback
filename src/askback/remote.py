@@ -2,10 +2,13 @@
 import os
 import secrets
 
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
-from starlette.responses import HTMLResponse, Response
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from .config import home
+from .hook import handle
 
 
 def load_token():
@@ -21,7 +24,21 @@ def load_token():
     return token
 
 
-def gateway(webhook, mcp, token):
+def hook_app(store, wa):
+    """Lets the Claude Code hook on your computer reach the store on this server."""
+    async def app(scope, receive, send):
+        try:
+            data = await Request(scope, receive).json()
+            reply = await run_in_threadpool(handle, store, wa, data["event"], data["session"], data["project"])
+            response = JSONResponse(reply)
+        except (ValueError, KeyError, TypeError):
+            response = Response(status_code=400)
+        await response(scope, receive, send)
+
+    return app
+
+
+def gateway(webhook, mcp, token, hook=None):
     expected = b"Bearer " + token
 
     async def app(scope, receive, send):
@@ -49,7 +66,7 @@ def gateway(webhook, mcp, token):
                 "<p>Connect this URL in a server-side MCP client:</p>"
                 "<code>/mcp</code></main>"
             )
-        elif scope["path"] != "/mcp":
+        elif scope["path"] != "/mcp" and not (hook and scope["path"] == "/hook" and scope["method"] == "POST"):
             response = Response(status_code=404)
         elif "origin" in headers:
             # Only server-to-server clients are supported.
@@ -57,7 +74,7 @@ def gateway(webhook, mcp, token):
         elif len(auth) != 1 or not secrets.compare_digest(auth[0].encode("latin1"), expected):
             response = Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
         else:
-            return await mcp(scope, receive, send)
+            return await (mcp if scope["path"] == "/mcp" else hook)(scope, receive, send)
         await response(scope, receive, send)
 
     return app
@@ -69,7 +86,7 @@ def create_remote(cfg, store, wa):
 
     token = load_token()
     mcp = build(cfg, store, wa).streamable_http_app(stateless_http=True, json_response=True)
-    return gateway(create_app(cfg, store, wa), mcp, token)
+    return gateway(create_app(cfg, store, wa), mcp, token, hook_app(store, wa))
 
 
 def create_serverless():
@@ -91,4 +108,4 @@ def create_serverless():
     mcp = build(cfg, store, wa, max_wait=240).streamable_http_app(
         stateless_http=True, json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
-    return gateway(create_app(cfg, store, wa, background=False), mcp, token)
+    return gateway(create_app(cfg, store, wa, background=False), mcp, token, hook_app(store, wa))

@@ -90,6 +90,7 @@ Then tell your agent, for example in `CLAUDE.md`: *"If you are blocked or need a
 | `ask_human` | Sends a question, with optional choices, and waits |
 | `wait_for_answer` | Keeps waiting for a question already sent |
 | `notify_human` | Sends a one-way update |
+| `check_messages` | Collects messages you sent the agent without being asked |
 
 `ask_human` waits 45 seconds by default, because many clients stop slow tool calls. After that the agent gets `waiting` and calls `wait_for_answer`.
 
@@ -98,6 +99,35 @@ Then tell your agent, for example in `CLAUDE.md`: *"If you are blocked or need a
 - Tap a button, or type any answer you like.
 - If several questions are open, swipe right on one to reply to it, or start with its code: `k7m2p yes`.
 - Blue ticks mean askback received your reply.
+
+## Message an agent first
+
+You can also write to an agent that hasn't asked you anything. askback picks the agent like this:
+
+1. **Swipe-reply** to an agent's update or answered question: it goes to that agent.
+2. **Start with its name**, such as `@shop fix the login page`: it goes to `shop`, even if a question is open.
+3. If one question is open, a plain message answers it.
+4. If only one agent has checked in during the last 12 hours, a plain message goes to it. If there are several, askback asks you to tap one.
+
+Send `/agents` to see the names. You get a note when the message is saved, and another when the agent has read it.
+
+**askback can't wake an idle agent.** An agent sees your message when it calls `check_messages`, or when the hook below runs.
+
+### Claude Code hook
+
+The hook names each session after its project folder (`shop`, then `shop-2`), and checks for messages when a session starts and each time Claude is about to stop. Add this to `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "askback hook", "timeout": 15 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "askback hook", "timeout": 15 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "askback hook", "timeout": 15 }] }]
+  }
+}
+```
+
+If you host askback on a server, use `askback hook --url https://ask.yourdomain.com` instead. It reads the MCP token from `~/.askback/mcp.token` or `ASKBACK_MCP_TOKEN`.
 
 ## Limits
 
@@ -110,7 +140,8 @@ Then tell your agent, for example in `CLAUDE.md`: *"If you are blocked or need a
 
 - Treat the token and app secret like passwords. They are saved in `~/.askback/config.json`, readable only by your user on macOS and Linux.
 - Never send passwords or keys as answers: the agent, and its AI provider, will see them.
-- Questions and answers are stored unencrypted in `~/.askback/askback.db`.
+- Questions, answers and messages are stored unencrypted in `~/.askback/askback.db`. Messages are deleted after about 14 days.
+- With the hook, a WhatsApp message can start work in an open Claude Code session. Claude Code's own permission rules still apply. Anyone who can use your WhatsApp can send these messages.
 
 ## Develop
 

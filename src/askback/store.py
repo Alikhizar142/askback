@@ -2,10 +2,12 @@
 
 SQLite by default. Set DATABASE_URL to use PostgreSQL, for hosts without a lasting disk.
 
-Status: queued -> sending -> sent -> answered. Also: expired, failed.
+Question status: queued -> sending -> sent -> answered. Also: expired, failed.
+Inbox status: held (we asked which agent it is for) -> new -> read.
 """
 import json
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -21,8 +23,24 @@ CREATE TABLE IF NOT EXISTS questions (
   selected TEXT, error TEXT, created DOUBLE PRECISION NOT NULL, expires DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS agents (
+  name TEXT PRIMARY KEY, session TEXT NOT NULL, seen_at DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS inbox (
+  id TEXT PRIMARY KEY, agent TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
+  wamid TEXT NOT NULL, created DOUBLE PRECISION NOT NULL);
 """
+ALIVE = 12 * 3600  # an agent that hasn't checked in for this long counts as closed
+KEEP_INBOX = 14 * 86400
 ID_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"  # no look-alikes
+
+
+def slug(name) -> str:
+    """The name you type after @. At most 20 characters, to fit a WhatsApp button."""
+    return re.sub(r"[\W_]+", "-", name.lower()).strip("-")[:20].strip("-") or "agent"
+
+
+def new_id() -> str:
+    return "".join(secrets.choice(ID_CHARS) for _ in range(5))
 
 
 class Store:
@@ -46,7 +64,7 @@ class Store:
     def add(self, kind, agent, body, options, ttl) -> str:
         now = time.time()
         while True:
-            qid = "".join(secrets.choice(ID_CHARS) for _ in range(5))
+            qid = new_id()
             with self.db() as c:
                 if c.execute(
                         "INSERT INTO questions(id,kind,agent,body,options,status,created,expires)"
@@ -129,6 +147,85 @@ class Store:
             c.execute("INSERT INTO meta VALUES ('nudge',0) ON CONFLICT DO NOTHING")
             return c.execute("UPDATE meta SET value=? WHERE key='nudge' AND value<?",
                              (now, now - every)).rowcount == 1
+
+    # Agents that check for messages
+
+    def touch(self, name):
+        with self.db() as c:
+            c.execute("INSERT INTO agents VALUES (?,'',?) ON CONFLICT(name) DO UPDATE SET seen_at=excluded.seen_at",
+                      (name, time.time()))
+
+    def register(self, project, session) -> str:
+        """Give each open session its own name: shop, then shop-2."""
+        base, now, n = slug(project)[:17].strip("-"), time.time(), 1
+        with self.db() as c:
+            row = c.execute("SELECT name FROM agents WHERE session=?", (session,)).fetchone()
+            if row:
+                c.execute("UPDATE agents SET seen_at=? WHERE name=?", (now, row["name"]))
+                return row["name"]
+            while True:
+                name = base if n == 1 else f"{base}-{n}"
+                if c.execute("INSERT INTO agents VALUES (?,?,?) ON CONFLICT(name) DO UPDATE"
+                             " SET session=excluded.session, seen_at=excluded.seen_at"
+                             " WHERE agents.session='' OR agents.seen_at<?",
+                             (name, session, now, now - ALIVE)).rowcount == 1:
+                    return name
+                n += 1
+
+    def release(self, project, session):
+        """The session closed. Its unread messages wait for the project's next session."""
+        base = slug(project)[:17].strip("-")
+        with self.db() as c:
+            row = c.execute("SELECT name FROM agents WHERE session=?", (session,)).fetchone()
+            if not row:
+                return
+            if row["name"] == base:
+                c.execute("UPDATE agents SET session='', seen_at=0 WHERE name=?", (base,))
+            else:
+                c.execute("UPDATE inbox SET agent=? WHERE agent=? AND status='new'", (base, row["name"]))
+                c.execute("DELETE FROM agents WHERE name=?", (row["name"],))
+
+    def agents(self) -> list[dict]:
+        with self.db() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM agents ORDER BY seen_at DESC, name")]
+
+    def live_agents(self) -> list[dict]:
+        return [a for a in self.agents() if a["seen_at"] > time.time() - ALIVE]
+
+    # Messages you send to an agent without being asked
+
+    def put(self, body, wamid, agent="") -> str:
+        """Without an agent, the message is held until you pick one."""
+        now = time.time()
+        while True:
+            mid = new_id()
+            with self.db() as c:
+                c.execute("DELETE FROM inbox WHERE created<?", (now - KEEP_INBOX,))
+                if c.execute("INSERT INTO inbox VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                             (mid, agent, body, "new" if agent else "held", wamid, now)).rowcount == 1:
+                    return mid
+
+    def assign(self, mid, agent) -> bool:
+        with self.db() as c:
+            return c.execute("UPDATE inbox SET agent=?, status='new' WHERE id=? AND status='held'",
+                             (agent, mid)).rowcount == 1
+
+    def message(self, mid):
+        with self.db() as c:
+            row = c.execute("SELECT * FROM inbox WHERE id=?", (mid,)).fetchone()
+        return dict(row) if row else None
+
+    def unread(self, agent) -> int:
+        with self.db() as c:
+            return c.execute("SELECT COUNT(*) AS n FROM inbox WHERE agent=? AND status='new'",
+                             (agent,)).fetchone()["n"]
+
+    def take(self, agent) -> list[dict]:
+        """Hand over unread messages. Each is given out once, even if two checks race."""
+        with self.db() as c:
+            rows = c.execute("UPDATE inbox SET status='read' WHERE agent=? AND status='new' RETURNING *",
+                             (agent,)).fetchall()
+        return sorted((dict(r) for r in rows), key=lambda r: r["created"])
 
 
 class PostgresStore(Store):
