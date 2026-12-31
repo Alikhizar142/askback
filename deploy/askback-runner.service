@@ -1,0 +1,14 @@
+# Runs on your own computer, not the server. Set the address and the full path to askback
+# (run: which askback), copy this file to
+# ~/.config/systemd/user/, then: systemctl --user enable --now askback-runner
+[Unit]
+Description=Askback runner: start Claude Code sessions from WhatsApp
+
+[Service]
+# A login shell, so claude and your build tools are on PATH
+ExecStart=/bin/bash -lc 'exec /full/path/to/askback runner --url https://ask.yourdomain.com'
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

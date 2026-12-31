@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
 from .config import Config
-from .inbox import list_agents, mentioned, pick, route, send_to
+from .inbox import HELP, list_agents, mentioned, pick, route, send_to, to_runner
 from .store import Store, slug
 from .whatsapp import WINDOW_CLOSED, SendError, WhatsApp, clip, text_msg
 
@@ -56,6 +56,10 @@ def handle_message(m, store: Store) -> str | dict | None:
     text = (m.get("text") or {}).get("body", "").strip()
     if text.lower() == "/agents":
         return list_agents(store)
+    if text.lower() == "/help":
+        return HELP
+    if text.lower().split(None, 1)[:1] in (["/new"], ["/stop"]):
+        return to_runner(store, text, m["id"])
     if text.startswith("@"):  # always a new message, never an answer
         return mentioned(store, text, m["id"])
     pending = store.open_questions()

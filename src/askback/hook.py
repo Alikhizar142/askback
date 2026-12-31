@@ -38,20 +38,22 @@ def output(event, reply) -> dict | None:
     return None
 
 
-def ask_server(url, token: bytes, payload) -> dict:
+def ask_server(url, token: bytes, payload, path="/hook") -> dict:
     parts = urlsplit(url)
     if parts.scheme != "https" and parts.hostname not in ("127.0.0.1", "localhost"):
-        raise SystemExit("askback hook: --url must start with https://, because it carries your token")
+        raise SystemExit("askback: --url must start with https://, because it carries your token")
     try:
-        r = httpx.post(f"{parts.scheme}://{parts.netloc}/hook", json=payload, timeout=12,
+        r = httpx.post(f"{parts.scheme}://{parts.netloc}{path}", json=payload, timeout=12,
                        headers={"Authorization": f"Bearer {token.decode()}"})
         r.raise_for_status()
         return r.json()
     except (httpx.HTTPError, ValueError) as e:
-        raise SystemExit(f"askback hook: could not reach the server ({type(e).__name__})") from None
+        raise SystemExit(f"askback: could not reach the server ({type(e).__name__})") from None
 
 
 def run(url=None):
+    if os.environ.get("ASKBACK_RUNNER"):
+        return  # askback runner names this session and delivers its messages
     data = json.load(sys.stdin)
     event = data.get("hook_event_name")
     if event not in EVENTS:

@@ -7,6 +7,12 @@ from .whatsapp import SendError, clip, text_msg
 
 log = logging.getLogger("askback")
 ACTIVE = 10 * 60
+RUNNER = "@runner"  # the runner's own inbox. No agent can have this name, because slug() removes the @.
+HELP = """/new your task: start a session on your computer. Name an existing project to work in it, \
+otherwise it gets a new folder.
+@name your message: write to an agent.
+/stop name: end a session started with /new.
+/agents: list the agents."""
 
 
 def ago(at) -> str:
@@ -42,6 +48,13 @@ def receipt(store: Store, name) -> str:
     return f"Sent to {name}. It {state}, so it may take a while."
 
 
+def to_runner(store: Store, text, wamid) -> str | None:
+    """The runner replies itself. Nothing is saved while it's off, so an old task can't start hours later."""
+    if time.time() - store.get_meta("runner") > 90:
+        return "Your computer isn't connected, so I didn't do that. Is it on, with askback runner running?"
+    store.put(text, wamid, RUNNER)
+
+
 def send_to(store: Store, name, text, wamid) -> str:
     store.put(text, wamid, name)
     return receipt(store, name)
@@ -65,7 +78,7 @@ def route(store: Store, text, wamid) -> str | dict | None:
     live = store.live_agents()[:10]
     if not live:
         return ("No agent is checking for messages right now, so I didn't send that. "
-                "Start with @name to leave a message, or send /agents to see the names.")
+                "Start with @name to leave a message, send /agents to see the names, or start a session with /new and a task.")
     if len(live) == 1:
         return send_to(store, live[0]["name"], text, wamid)
     mid = store.put(text, wamid)

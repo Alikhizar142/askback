@@ -9,6 +9,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from .config import home
 from .hook import handle
+from .runner import handle as handle_runner
 
 
 def load_token():
@@ -25,13 +26,16 @@ def load_token():
 
 
 def hook_app(store, wa):
-    """Lets the Claude Code hook on your computer reach the store on this server."""
+    """Lets the Claude Code hook and the runner on your computer reach the store on this server."""
     async def app(scope, receive, send):
         try:
             data = await Request(scope, receive).json()
-            reply = await run_in_threadpool(handle, store, wa, data["event"], data["session"], data["project"])
+            if scope["path"] == "/runner":
+                reply = await run_in_threadpool(handle_runner, store, wa, data)
+            else:
+                reply = await run_in_threadpool(handle, store, wa, data["event"], data["session"], data["project"])
             response = JSONResponse(reply)
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             response = Response(status_code=400)
         await response(scope, receive, send)
 
@@ -66,7 +70,7 @@ def gateway(webhook, mcp, token, hook=None):
                 "<p>Connect this URL in a server-side MCP client:</p>"
                 "<code>/mcp</code></main>"
             )
-        elif scope["path"] != "/mcp" and not (hook and scope["path"] == "/hook" and scope["method"] == "POST"):
+        elif scope["path"] != "/mcp" and not (hook and scope["path"] in ("/hook", "/runner") and scope["method"] == "POST"):
             response = Response(status_code=404)
         elif "origin" in headers:
             # Only server-to-server clients are supported.

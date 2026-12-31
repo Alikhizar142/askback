@@ -94,6 +94,11 @@ def main():
     sub.add_parser("mcp", help="run the MCP server (your agent starts this)")
     hook = sub.add_parser("hook", help="Claude Code hook that delivers your WhatsApp messages")
     hook.add_argument("--url", help="your hosted Askback address (default: use this computer's store)")
+    runner = sub.add_parser("runner", help="start Claude Code sessions here when you send /new (keep this running)")
+    runner.add_argument("--url", help="your hosted Askback address (default: use this computer's store)")
+    ok = sub.add_parser("approve", help="used by askback runner to ask for permission")
+    ok.add_argument("--url")
+    ok.add_argument("--name", required=True)
     sub.add_parser("doctor", help="check the setup")
     sub.add_parser("test", help="send yourself a test question")
     a = p.parse_args()
@@ -103,6 +108,12 @@ def main():
     if a.cmd == "hook":
         from .hook import run
         return run(a.url)
+    if a.cmd == "runner":
+        from .runner import run
+        return run(a.url)
+    if a.cmd == "approve":
+        from .runner import approve
+        return approve(a.url, a.name)
     cfg, store = Config.load(), open_store()
     wa = WhatsApp(cfg, store)
     if a.cmd == "webhook":

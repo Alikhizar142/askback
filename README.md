@@ -129,6 +129,32 @@ The hook names each session after its project folder (`shop`, then `shop-2`), an
 
 If you host askback on a server, use `askback hook --url https://ask.yourdomain.com` instead. It reads the MCP token from `~/.askback/mcp.token` or `ASKBACK_MCP_TOKEN`.
 
+## Start a session from WhatsApp
+
+Keep the runner on your computer running, with Claude Code installed and signed in:
+
+```bash
+askback runner
+```
+
+If you host askback on a server, use `askback runner --url https://ask.yourdomain.com`. The runner asks the server for work, so you don't need to open any ports.
+
+| Send | What happens |
+|---|---|
+| `/new shop fix the login` | Starts a session in your existing `shop` project |
+| `/new make a snake game` | Creates a folder in `~/askback-projects` and starts there |
+| `@shop now add tests` | Continues that session, even if it had finished |
+| `/stop shop` | Ends the session. Its files stay |
+| `/help` | Lists the commands |
+
+The result arrives on WhatsApp. Sessions you don't use for 12 hours are closed.
+
+**Which project?** The runner looks up to three folders deep in your home folder for ones that contain `.git`, `CLAUDE.md`, `package.json`, `pyproject.toml` or `requirements.txt`. It uses a project if your task starts with its name or says something like "in shop" or "shop project". It always tells you which folder it chose.
+
+**Permissions.** Sessions run in Claude Code's `acceptEdits` mode: edits inside the project, and simple file commands there, go ahead without asking. Anything else that needs permission is sent to you with **Allow** and **Deny** buttons. No answer in 30 minutes means no. Your own Claude Code permission rules also apply, so commands you always allow run without asking.
+
+To keep the runner on in the background on Linux, see [askback-runner.service](deploy/askback-runner.service).
+
 ## Limits
 
 - **24-hour window.** WhatsApp lets a business number message you freely only within 24 hours of your last message. After that, askback sends a template (`hello_world` by default). Reply with anything and the waiting questions arrive. On your own number, set `template_name` and `template_lang` in `~/.askback/config.json` to an approved template.
@@ -142,6 +168,7 @@ If you host askback on a server, use `askback hook --url https://ask.yourdomain.
 - Never send passwords or keys as answers: the agent, and its AI provider, will see them.
 - Questions, answers and messages are stored unencrypted in `~/.askback/askback.db`. Messages are deleted after about 14 days.
 - With the hook, a WhatsApp message can start work in an open Claude Code session. Claude Code's own permission rules still apply. Anyone who can use your WhatsApp can send these messages.
+- The runner lets your WhatsApp start Claude Code on your computer and approve its commands. Lock your phone and WhatsApp, and only run it if you accept that. Projects' own Claude Code hooks and MCP servers run without a trust prompt.
 
 ## Develop
 
