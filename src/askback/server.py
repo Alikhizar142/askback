@@ -3,7 +3,7 @@ import time
 from typing import Any
 
 import anyio
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
 from .config import Config
 from .inbox import collect
@@ -44,6 +44,12 @@ def result(q):
 def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPServer:
     mcp = MCPServer("askback", instructions=INSTRUCTIONS, log_level="WARNING")
 
+    async def identify(ctx, agent_name):
+        params = ctx.session.client_params
+        client = params.client_info.name.lower() if params else ""
+        provider = next((p for p in ("claude", "codex", "chatgpt", "dot") if p in client), "MCP")
+        await anyio.to_thread.run_sync(store.touch, slug(agent_name), provider)
+
     async def wait(qid, seconds):
         end = time.monotonic() + max(0, min(seconds, max_wait))
         while True:
@@ -59,7 +65,7 @@ def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPSe
             await anyio.sleep(min(1, left))
 
     @mcp.tool()
-    async def ask_human(question: str, options: list[str] | None = None, agent_name: str = "Agent",
+    async def ask_human(ctx: Context, question: str, options: list[str] | None = None, agent_name: str = "Agent",
                         wait_seconds: int = 45, expires_minutes: int = 120) -> dict[str, str | None]:
         """Ask the human a question on WhatsApp and wait for the answer.
 
@@ -76,6 +82,7 @@ def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPSe
         if len({o.lower() for o in options}) != len(options):
             raise ValueError("options must be different from each other")
         ttl = max(1, min(expires_minutes, 7 * 24 * 60)) * 60
+        await identify(ctx, agent_name)
         qid = store.add("question", agent_name.strip()[:40] or "Agent", question, options, ttl)
         await anyio.to_thread.run_sync(wa.dispatch, store.get(qid))
         return await wait(qid, wait_seconds)
@@ -86,25 +93,26 @@ def build(cfg: Config, store: Store, wa: WhatsApp, max_wait: int = 600) -> MCPSe
         return await wait(question_id, wait_seconds)
 
     @mcp.tool()
-    async def notify_human(message: str, agent_name: str = "Agent") -> dict[str, str | None]:
+    async def notify_human(ctx: Context, message: str, agent_name: str = "Agent") -> dict[str, str | None]:
         """Send a one-way WhatsApp update, such as "build finished". Doesn't wait for a reply."""
         message = message.strip()
         if not 1 <= len(message) <= 3500:
             raise ValueError("message must be 1 to 3500 characters")
+        await identify(ctx, agent_name)
         qid = store.add("notice", agent_name.strip()[:40] or "Agent", message, [], 24 * 3600)
         await anyio.to_thread.run_sync(wa.dispatch, store.get(qid))
         q = store.get(qid)
         return {"status": q["status"], **({"error": q["error"]} if q["error"] else {})}
 
     @mcp.tool()
-    async def check_messages(agent_name: str, wait_seconds: int = 0) -> dict[str, Any]:
+    async def check_messages(ctx: Context, agent_name: str, wait_seconds: int = 0) -> dict[str, Any]:
         """Collect messages the human sent you on WhatsApp without being asked. Each is returned once.
 
         agent_name: the same name you use for ask_human, normally the project folder's name.
         wait_seconds: keep waiting this long if there are none yet.
         """
         name, end = slug(agent_name), time.monotonic() + max(0, min(wait_seconds, max_wait))
-        await anyio.to_thread.run_sync(store.touch, name)
+        await identify(ctx, name)
         while True:
             messages = await anyio.to_thread.run_sync(collect, store, wa, name)
             left = end - time.monotonic()

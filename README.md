@@ -129,9 +129,18 @@ The hook names each session after its project folder (`shop`, then `shop-2`), an
 
 If you host askback on a server, use `askback hook --url https://ask.yourdomain.com` instead. It reads the MCP token from `~/.askback/mcp.token` or `ASKBACK_MCP_TOKEN`.
 
+## Choose who handles a new task
+
+Send `/new review the checkout flow` on WhatsApp. Tap **Choose an assistant** to see two groups.
+
+- **Start a new session** launches Claude Code or Codex on your runner computer.
+- **Use an existing session** sends the task to one of the agents in `/status`, including Dot, Claude or ChatGPT when connected. This works even with the runner offline. The agent gets the message when it checks its Askback inbox. It stays in the existing conversation.
+
+The first selection wins. The menu expires after 15 minutes. Send `/new @dot review the checkout flow` to pick a connected agent directly. Use the exact name shown in `/status`. No new browser tab or login is required.
+
 ## Start a session from WhatsApp
 
-Keep the runner on your computer running, with Claude Code installed and signed in:
+Install and sign in to the CLI you want to use. Make sure the runner can find `claude` or `codex` on its PATH. For agent questions, configure the Askback MCP server in each CLI. Upgrade the runner and webhook together before using the new commands. Then keep this running on your computer:
 
 ```bash
 askback runner
@@ -141,17 +150,35 @@ If you host askback on a server, use `askback runner --url https://ask.yourdomai
 
 | Send | What happens |
 |---|---|
-| `/new shop fix the login` | Starts a session in your existing `shop` project |
-| `/new make a snake game` | Creates a folder in `~/askback-projects` and starts there |
+| `/new codex shop fix the login` | Runs Codex in the existing shop project |
+| `/new claude shop fix the login` | Starts Claude Code directly |
+| `/new shop fix the login` | Asks who should handle the task. A new local session uses the existing `shop` project |
+| `/new make a snake game` | Opens the picker. A new local session creates a folder in `~/askback-projects` |
 | `@shop now add tests` | Continues that session, even if it had finished |
 | `/stop shop` | Ends the session. Its files stay |
+| `/status` or `/summary` | Show recent sessions, provider, state and check-in age. Status includes the project and task preview |
+| `/pending` | Show unanswered questions and their reply codes |
+| `/pause shop` or `/resume shop` | Suspend or continue the active local process group on Unix. Approval deadlines keep running |
+| `/logs shop` | Show recent task and result excerpts |
+| `/diff shop` | Show Git change statistics against HEAD for tracked files in the project |
+| `@all send progress` | Queue the same message for every recent agent |
+| `@claude send progress` or `@codex send progress` | Queue a message for one provider |
+| `/digest on` or `/digest off` | Group successful runner results for five minutes or ten results. Turning it off flushes the batch. Errors, questions and direct notices stay immediate |
 | `/help` | Lists the commands |
+
+The runner reports activity every 5–20 seconds. After 90 seconds without an update, its sessions show the last check-in and leave broadcast groups. Claude hooks and standalone MCP clients report only when they interact with Askback. MCP clients that omit provider details appear as MCP. Use a unique agent name for each standalone session.
+
+A direct name wins over a group shortcut. Use `/broadcast codex send progress` (or `claude` or `all`) to explicitly address a group. Broadcasts can start work in several sessions, including multiple sessions sharing a folder. Use separate working directories for concurrent edits.
+
+Only runner sessions support process controls, logs and Git summaries. Task previews are stored on the server. The runner saves recent excerpts, session IDs and any pending digest locally under the Askback home directory.
 
 The result arrives on WhatsApp. Sessions you don't use for 12 hours are closed.
 
 **Which project?** The runner looks up to three folders deep in your home folder for ones that contain `.git`, `CLAUDE.md`, `package.json`, `pyproject.toml` or `requirements.txt`. It uses a project if your task starts with its name or says something like "in shop" or "shop project". It always tells you which folder it chose.
 
-**Permissions.** Sessions run in Claude Code's `acceptEdits` mode: edits inside the project, and simple file commands there, go ahead without asking. Anything else that needs permission is sent to you with **Allow** and **Deny** buttons. No answer in 30 minutes means no. Your own Claude Code permission rules also apply, so commands you always allow run without asking.
+**Codex permissions.** The runner uses `codex exec` with the workspace-write sandbox and resumes the returned thread ID on follow-up. It allows projects outside Git. Codex runs noninteractively and has no native WhatsApp permission bridge. A blocked command may require local action.
+
+**Claude permissions.** Claude sessions run in Claude Code's `acceptEdits` mode: edits inside the project, and simple file commands there, go ahead without asking. Anything else that needs permission is sent to you with **Allow** and **Deny** buttons. No answer in 30 minutes means no. Your own Claude Code permission rules also apply, so commands you always allow run without asking.
 
 To keep the runner on in the background on Linux, see [askback-runner.service](deploy/askback-runner.service).
 
@@ -168,7 +195,7 @@ To keep the runner on in the background on Linux, see [askback-runner.service](d
 - Never send passwords or keys as answers: the agent, and its AI provider, will see them.
 - Questions, answers and messages are stored unencrypted in `~/.askback/askback.db`. Messages are deleted after about 14 days.
 - With the hook, a WhatsApp message can start work in an open Claude Code session. Claude Code's own permission rules still apply. Anyone who can use your WhatsApp can send these messages.
-- The runner lets your WhatsApp start Claude Code on your computer and approve its commands. Lock your phone and WhatsApp, and only run it if you accept that. Projects' own Claude Code hooks and MCP servers run without a trust prompt.
+- The runner lets your WhatsApp start Claude Code or Codex on your computer and approve Claude commands. Lock your phone and WhatsApp, and only run it if you accept that. Projects' own Claude Code hooks and MCP servers run without a trust prompt.
 
 ## Develop
 

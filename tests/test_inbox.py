@@ -24,7 +24,7 @@ def env(tmp_path, request):
             pytest.skip("TEST_DATABASE_URL is not set")
         import psycopg
         with psycopg.connect(url) as c:
-            c.execute("DROP TABLE IF EXISTS questions, seen, meta, agents, inbox")
+            c.execute("DROP TABLE IF EXISTS questions, seen, meta, agents, inbox, activity, clients")
         env.store = env.wa.store = PostgresStore(url)
         env.http = TestClient(create_app(env.cfg, env.store, env.wa))
     env.open()

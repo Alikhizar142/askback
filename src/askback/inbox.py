@@ -1,4 +1,5 @@
 """Messages you send to an agent without being asked, and how each one finds its agent."""
+import json
 import logging
 import time
 
@@ -8,11 +9,17 @@ from .whatsapp import SendError, clip, text_msg
 log = logging.getLogger("askback")
 ACTIVE = 10 * 60
 RUNNER = "@runner"  # the runner's own inbox. No agent can have this name, because slug() removes the @.
-HELP = """/new your task: start a session on your computer. Name an existing project to work in it, \
-otherwise it gets a new folder.
+PROVIDERS = {"claude": "Claude Code", "codex": "Codex"}
+HELP = """/new your task: choose where to run it.
 @name your message: write to an agent.
 /stop name: end a session started with /new.
-/agents: list the agents."""
+/agents: list the agents.
+/status, /summary, /pending: sessions and questions.
+/new claude task or /new codex task: skip the picker.
+/new @name task: assign to a connected agent.
+/pause name, /resume name, /logs name, /diff name
+@all, @claude, @codex: broadcast to recent agents.
+/digest on or /digest off: batch successful results."""
 
 
 def ago(at) -> str:
@@ -48,6 +55,70 @@ def receipt(store: Store, name) -> str:
     return f"Sent to {name}. It {state}, so it may take a while."
 
 
+def new_task(store, text, wamid):
+    parts = text.split(None, 2)
+    if len(parts) == 1:
+        return "Send /new followed by your task, then choose who should handle it."
+    key = parts[1].lower()
+    if key in PROVIDERS or key.startswith("@"):
+        if len(parts) < 3:
+            return f"Add your task after /new {parts[1]}."
+        if key in PROVIDERS:
+            if not store.get_meta("picker") and time.time() - store.get_meta("runner") <= 90:
+                return "Update the runner before starting a new session."
+            return to_runner(store, text, wamid)
+        name = key[1:]
+        if name not in {a["name"] for a in store.live_agents()}:
+            return "Choose a connected agent from /status."
+        return send_to(store, name, parts[2], wamid)
+    task = text.split(None, 1)[1]
+    agents = [{"name": a["name"], "session": a["session"], "provider": a["provider"] or "MCP"}
+              for a in store.dashboard()]
+    data = {"task": task, "agents": agents}
+    mid = store.put(json.dumps(data), wamid, choosing=True)
+    return task_menu(mid, data, 0)
+
+
+def task_menu(mid, data, offset):
+    # WhatsApp allows ten rows total. Preserve the original order across pages.
+    sections = [{"title": "Start a new session", "rows": [
+        {"id": f"new:{mid}:{key}", "title": label} for key, label in PROVIDERS.items()]}]
+    agents = data["agents"]
+    rows = [{"id": f"new:{mid}:agent{i}", "title": "@" + a["name"], "description": a["provider"]}
+            for i, a in enumerate(agents[offset:offset + 7], offset)]
+    if len(agents) > 7:
+        next_offset = offset + 7 if offset + 7 < len(agents) else 0
+        rows.append({"id": f"new:{mid}:page{next_offset}", "title": "More agents" if next_offset else "First page"})
+    if rows:
+        sections.append({"title": "Use an existing session", "rows": rows})
+    return {"type": "interactive", "interactive": {
+        "type": "list", "body": {"text": f"Who should handle this task?\n\n{clip(data['task'], 650)}"},
+        "action": {"button": "Choose an assistant", "sections": sections}}}
+
+
+def select_provider(store, mid, key):
+    expired = "That choice expired or was already used."
+    message = store.message(mid)
+    if not message or message["status"] != "choosing" or time.time() - message["created"] >= 900:
+        return expired
+    data = json.loads(message["body"])
+    if key in PROVIDERS:
+        if time.time() - store.get_meta("runner") > 90 or not store.get_meta("picker"):
+            return "Runner unavailable. Reconnect or choose an existing agent within 15 minutes."
+        if not store.choose_provider(mid, RUNNER, f"/new {key} {data['task']}"):
+            return expired
+        return f"Queued for {PROVIDERS[key]}."
+    for index, agent in enumerate(data["agents"]):
+        if key == f"page{index}" and index % 7 == 0:
+            return task_menu(mid, data, index)
+        if key == f"agent{index}":
+            name = agent["name"]
+            if store.choose_provider(mid, name, data["task"], agent["session"]):
+                return f"Queued for @{name}. It will get the task on its next check-in."
+            return "Session changed or choice already used. Check /status."
+    return "Unknown assistant."
+
+
 def to_runner(store: Store, text, wamid) -> str | None:
     """The runner replies itself. Nothing is saved while it's off, so an old task can't start hours later."""
     if time.time() - store.get_meta("runner") > 90:
@@ -64,6 +135,8 @@ def mentioned(store: Store, text, wamid) -> str:
     """"@shop fix the login" goes to shop."""
     first, *rest = text[1:].split(None, 1) or [""]
     name = slug(first)
+    if first.lower() in ("all", "codex", "claude") and name not in {a["name"] for a in store.agents()}:
+        return broadcast(store, name, rest[0] if rest else "", wamid)
     if name not in {a["name"] for a in store.agents()}:
         return f"There's no agent called {clip(first, 20) or '@'}, so I didn't send that.\n\n{list_agents(store)}"
     if not rest:
@@ -112,3 +185,40 @@ def collect(store: Store, wa, name) -> list[dict]:
             log.warning("no read receipt: %s", e)
     return [{"text": m["body"], "sent_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(m["created"]))}
             for m in messages]
+
+
+def dashboard(store, command):
+    questions = store.open_questions()
+    if command == "/pending":
+        lines = [f"{q['id']} @{slug(q['agent'])} · {clip(q['body'], 150)}" for q in questions]
+        return clip("\n".join(lines), 3500) if lines else "No pending questions."
+    waiting = {slug(q["agent"]) for q in questions}
+    agents = store.dashboard()
+    lines = [f"Askback · {len(agents)} sessions · {len(questions)} pending"]
+    for a in agents:
+        state = a["state"] or ago(a["seen_at"])
+        age = int(time.time() - (a["updated"] or a["seen_at"]))
+        if state == "hook idle":
+            state = "idle (hook)"
+        if state in ("working", "idle", "paused", "failed", "interrupted") and age > 90:
+            state = "last seen"
+        if a["name"] in waiting:
+            state = "waiting"
+        lines.append(f"@{a['name']} · {a['provider'] or 'MCP'} · {state} · {age}s ago")
+        if command == "/status" and a["project"]:
+            lines.append(f"  {a['project']}  {a['task']}")
+    return clip("\n".join(lines), 3500)
+
+
+def broadcast(store, target, body, wamid):
+    if not body:
+        return f"Add a message after @{target}."
+    names = [a["name"] for a in store.dashboard()
+             if (target == "all" or a["provider"] == target)
+             and (not a["updated"] or time.time() - a["updated"] <= 90
+                  or a["state"] == "checked in" or a["state"] == "hook idle")]
+    if not names:
+        return "No matching sessions."
+    for name in names:
+        store.put(body, wamid, name)
+    return clip("Queued for " + ", ".join("@" + n for n in names), 3500)

@@ -20,7 +20,11 @@ def handle(store, wa, event, session, project) -> dict:
         store.release(project, session)
         return {"agent_name": "", "messages": []}
     name = store.register(project, session)
-    return {"agent_name": name, "messages": collect(store, wa, name)}
+    messages = collect(store, wa, name)
+    state = "hook idle" if event == "Stop" and not messages else "checked in"
+    store.heartbeat({name: dict(id=session, provider="claude", project=project,
+                                state=state, task=messages[-1]["text"] if messages else "")})
+    return {"agent_name": name, "messages": messages}
 
 
 def output(event, reply) -> dict | None:

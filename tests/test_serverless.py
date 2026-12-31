@@ -19,7 +19,7 @@ def pg():
         pytest.skip("TEST_DATABASE_URL is not set")
     import psycopg
     with psycopg.connect(URL) as c:
-        c.execute("DROP TABLE IF EXISTS questions, seen, meta, agents, inbox")
+        c.execute("DROP TABLE IF EXISTS questions, seen, meta, agents, inbox, activity, clients")
     return URL
 
 

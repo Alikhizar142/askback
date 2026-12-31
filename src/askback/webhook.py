@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
 from .config import Config
-from .inbox import HELP, list_agents, mentioned, pick, route, send_to, to_runner
+from .inbox import HELP, broadcast, dashboard, list_agents, mentioned, new_task, pick, select_provider, route, send_to, to_runner
 from .store import Store, slug
 from .whatsapp import WINDOW_CLOSED, SendError, WhatsApp, clip, text_msg
 
@@ -40,6 +40,8 @@ def handle_message(m, store: Store) -> str | dict | None:
         inter = m.get("interactive") or {}
         ref = (inter.get(inter.get("type", "")) or {}).get("id") or (m.get("button") or {}).get("payload", "")
         parts = str(ref).split(":")
+        if len(parts) == 3 and parts[0] == "new":
+            return select_provider(store, parts[1], parts[2])
         if len(parts) == 3 and parts[0] == "to":
             return pick(store, parts[1], parts[2])
         if len(parts) != 3 or parts[0] != "ab" or not parts[2].isdigit():
@@ -58,7 +60,17 @@ def handle_message(m, store: Store) -> str | dict | None:
         return list_agents(store)
     if text.lower() == "/help":
         return HELP
-    if text.lower().split(None, 1)[:1] in (["/new"], ["/stop"]):
+    command = text.lower().split(None, 1)[0] if text else ""
+    if command == "/broadcast":
+        parts = text.split(None, 2)
+        if len(parts) != 3 or parts[1].lower() not in ("all", "claude", "codex"):
+            return "Use /broadcast all, claude or codex followed by your message."
+        return broadcast(store, parts[1].lower(), parts[2], m["id"])
+    if command in ("/status", "/summary", "/pending"):
+        return dashboard(store, command)
+    if command == "/new":
+        return new_task(store, text, m["id"])
+    if command in ("/stop", "/pause", "/resume", "/logs", "/diff", "/digest"):
         return to_runner(store, text, m["id"])
     if text.startswith("@"):  # always a new message, never an answer
         return mentioned(store, text, m["id"])

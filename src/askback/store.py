@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS questions (
   selected TEXT, error TEXT, created DOUBLE PRECISION NOT NULL, expires DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS clients (
+  name TEXT PRIMARY KEY, provider TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS activity (
+  session TEXT PRIMARY KEY, provider TEXT NOT NULL, project TEXT NOT NULL,
+  state TEXT NOT NULL, task TEXT NOT NULL, updated DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS agents (
   name TEXT PRIMARY KEY, session TEXT NOT NULL, seen_at DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS inbox (
@@ -150,10 +155,13 @@ class Store:
 
     # Agents that check for messages
 
-    def touch(self, name):
+    def touch(self, name, provider=None):
         with self.db() as c:
             c.execute("INSERT INTO agents VALUES (?,'',?) ON CONFLICT(name) DO UPDATE SET seen_at=excluded.seen_at",
                       (name, time.time()))
+            if provider:
+                c.execute("INSERT INTO clients VALUES (?,?) ON CONFLICT(name) DO UPDATE SET provider=excluded.provider",
+                          (name, provider))
 
     def register(self, project, session) -> str:
         """Give each open session its own name: shop, then shop-2."""
@@ -179,11 +187,32 @@ class Store:
             row = c.execute("SELECT name FROM agents WHERE session=?", (session,)).fetchone()
             if not row:
                 return
+            c.execute("DELETE FROM activity WHERE session=?", (session,))
             if row["name"] == base:
                 c.execute("UPDATE agents SET session='', seen_at=0 WHERE name=?", (base,))
             else:
                 c.execute("UPDATE inbox SET agent=? WHERE agent=? AND status='new'", (base, row["name"]))
                 c.execute("DELETE FROM agents WHERE name=?", (row["name"],))
+
+    def heartbeat(self, sessions):
+        now = time.time()
+        with self.db() as c:
+            for name, info in sessions.items():
+                sid = info["id"]
+                if not c.execute("UPDATE agents SET seen_at=? WHERE name=? AND session=?",
+                                 (now, name, sid)).rowcount:
+                    continue
+                c.execute("INSERT INTO activity VALUES (?,?,?,?,?,?) ON CONFLICT(session) DO UPDATE SET "
+                          "provider=excluded.provider, project=excluded.project, state=excluded.state, "
+                          "task=excluded.task, updated=excluded.updated",
+                          (sid, info["provider"], info["project"], info["state"], info["task"][:120], now))
+
+    def dashboard(self):
+        with self.db() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT a.name,a.session,a.seen_at,COALESCE(b.provider,c.provider) AS provider,b.project,b.state,b.task,b.updated FROM agents a "
+                "LEFT JOIN activity b ON a.session=b.session LEFT JOIN clients c ON a.name=c.name WHERE a.seen_at>? ORDER BY a.name",
+                (time.time() - ALIVE,))]
 
     def agents(self) -> list[dict]:
         with self.db() as c:
@@ -194,16 +223,28 @@ class Store:
 
     # Messages you send to an agent without being asked
 
-    def put(self, body, wamid, agent="") -> str:
+    def put(self, body, wamid, agent="", *, choosing=False) -> str:
         """Without an agent, the message is held until you pick one."""
         now = time.time()
+        status = "choosing" if choosing else ("new" if agent else "held")
         while True:
             mid = new_id()
             with self.db() as c:
                 c.execute("DELETE FROM inbox WHERE created<?", (now - KEEP_INBOX,))
                 if c.execute("INSERT INTO inbox VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-                             (mid, agent, body, "new" if agent else "held", wamid, now)).rowcount == 1:
+                             (mid, agent, body, status, wamid, now)).rowcount == 1:
                     return mid
+
+    def choose_provider(self, mid, agent, body, session=None):
+        """Only the first tap can turn a pending task into a runnable command."""
+        with self.db() as c:
+            sql = ("UPDATE inbox SET agent=?, status='new', body=? "
+                   "WHERE id=? AND status='choosing' AND created>?")
+            args = (agent, body, mid, time.time() - 900)
+            if session is not None:
+                sql += " AND EXISTS (SELECT 1 FROM agents WHERE name=? AND session=? AND seen_at>?)"
+                args += (agent, session, time.time() - ALIVE)
+            return c.execute(sql, args).rowcount == 1
 
     def assign(self, mid, agent) -> bool:
         with self.db() as c:

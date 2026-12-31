@@ -94,7 +94,7 @@ def main():
     sub.add_parser("mcp", help="run the MCP server (your agent starts this)")
     hook = sub.add_parser("hook", help="Claude Code hook that delivers your WhatsApp messages")
     hook.add_argument("--url", help="your hosted Askback address (default: use this computer's store)")
-    runner = sub.add_parser("runner", help="start Claude Code sessions here when you send /new (keep this running)")
+    runner = sub.add_parser("runner", help="start Claude Code or Codex sessions here when you send /new (keep this running)")
     runner.add_argument("--url", help="your hosted Askback address (default: use this computer's store)")
     ok = sub.add_parser("approve", help="used by askback runner to ask for permission")
     ok.add_argument("--url")
